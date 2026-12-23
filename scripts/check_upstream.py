@@ -7,6 +7,7 @@ import urllib.request
 
 UPSTREAM_REPOS = ["TeamBitChord/BitChord", "kushagrasinghx/BitChord"]
 TARGET_REPO = "300karan-spec/KaranMusic"
+CERT_SHA256 = "d8fc5bd2421676939a22044cf12e272b8294592ec178175ce31fc79d2ee64f90"
 
 
 def gh_get(url: str):
@@ -43,32 +44,63 @@ def is_newer(a: str, b: str) -> bool:
 
 def clean_notes(notes: str, tag: str) -> str:
     if not notes:
-        return f"Karan Music {tag} (synced from upstream)."
-    lines = []
+        return f"Karan Music {tag}"
+    out = []
     skip_section = False
     for line in notes.splitlines():
-        low = line.lower()
-        if "support channel" in low or "discord.gg" in low:
+        low = line.strip().lower()
+        # Drop upstream banner image & Discord support footer
+        if line.strip().startswith("![") and "bitchord" in low:
+            continue
+        if "support channel" in low or "discord.gg/bitchord" in low:
             skip_section = True
             continue
-        if skip_section and (line.startswith("#") or line.strip() == ""):
-            if line.startswith("#"):
-                skip_section = False
-            else:
+        # Stop skipping when a new ## heading starts
+        if line.startswith("## "):
+            skip_section = False
+            if low == "## build":
+                out.append("## Build\n")
+                out.append(
+                    f"Built and signed automatically by GitHub Actions on "
+                    f"[{TARGET_REPO}](https://github.com/{TARGET_REPO}/actions) "
+                    f"(certificate SHA-256 `{CERT_SHA256}`)."
+                )
+                skip_section = True
                 continue
         if skip_section:
             continue
-        if "github actions" in low or "certificate sha-256" in low or "bitchordtv" in low:
+        # Inside ## Install, drop TV, Wear OS, and Desktop paragraphs (not built here)
+        if low.startswith(("**android tv", "**wear os", "**windows, macos")):
             continue
+        # Replace PR / repo / Discord links and brand names
         line = re.sub(
-            r"https?://github\.com/(?:kushagrasinghx|TeamBitChord)/BitChord[^\s\)]*",
+            r"Full list of changes:\s*https?://\S+",
+            f"Release page: https://github.com/{TARGET_REPO}/releases/tag/{tag}",
+            line,
+            flags=re.IGNORECASE,
+        )
+        line = re.sub(
+            r"https?://github\.com/(?:kushagrasinghx|TeamBitChord)(?:/BitChord[^\s\)\]]*)?",
             f"https://github.com/{TARGET_REPO}",
             line,
+            flags=re.IGNORECASE,
         )
-        line = line.replace("BitChord", "Karan Music").replace("bitchord", "Karan Music")
-        lines.append(line)
-    cleaned = "\n".join(lines).strip()
-    return cleaned or f"Karan Music {tag}"
+        line = re.sub(
+            r"\[TeamBitChord\]\([^\)]+\)",
+            f"[{TARGET_REPO}](https://github.com/{TARGET_REPO})",
+            line,
+            flags=re.IGNORECASE,
+        )
+        line = line.replace("BitChord-", "KaranMusic-")
+        line = re.sub(r"TeamBitChord", TARGET_REPO, line, flags=re.IGNORECASE)
+        line = re.sub(r"kushagrasinghx", "300karan-spec", line, flags=re.IGNORECASE)
+        line = re.sub(r"bitchord", "Karan Music", line, flags=re.IGNORECASE)
+        out.append(line)
+
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+    for forbidden in ("bitchord", "kushagrasinghx", "teambitchord", "discord.gg"):
+        assert forbidden not in text.lower(), f"Forbidden brand '{forbidden}' still in cleaned notes!"
+    return text or f"Karan Music {tag}"
 
 
 def write_output(key: str, value: str):
