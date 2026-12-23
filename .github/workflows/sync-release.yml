@@ -1,0 +1,105 @@
+name: Sync & Release Karan Music
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      force_tag:
+        description: 'Optional upstream tag to build (e.g. v1.11.1). Leave blank for auto.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  sync-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout KaranMusic
+        uses: actions/checkout@v4
+
+      - name: Check upstream BitChord for new release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_TAG: ${{ github.event.inputs.force_tag }}
+          NOTES_FILE: ${{ runner.temp }}/release_notes.md
+        run: python3 scripts/check_upstream.py
+
+      - name: Set up JDK 17
+        if: steps.check.outputs.should_build == 'true'
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Set up Android SDK & NDK
+        if: steps.check.outputs.should_build == 'true'
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            mkdir -p "$SDK_ROOT/cmdline-tools"
+            wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdtools.zip
+            unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools_tmp
+            mv /tmp/cmdtools_tmp/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+            rm -rf /tmp/cmdtools.zip /tmp/cmdtools_tmp
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "platforms;android-37.0" "build-tools;35.0.0" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.0.12077973"
+          if [ ! -d "$SDK_ROOT/platforms/android-37" ] && [ -d "$SDK_ROOT/platforms/android-37.0" ]; then
+            cp -a "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
+            sed -i 's/platforms;android-37.0/platforms;android-37/g; s/>37.0<\/api-level>/>37<\/api-level>/g' "$SDK_ROOT/platforms/android-37/package.xml"
+            if [ -f "$SDK_ROOT/platforms/android-37/source.properties" ]; then
+              sed -i 's/AndroidVersion.ApiLevel=37.0/AndroidVersion.ApiLevel=37/g' "$SDK_ROOT/platforms/android-37/source.properties"
+            fi
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Clone upstream at tag and apply Karan Music patches
+        if: steps.check.outputs.should_build == 'true'
+        run: |
+          git clone --depth 1 --branch "${{ steps.check.outputs.tag }}" "https://github.com/${{ steps.check.outputs.source_repo }}.git" upstream
+          echo "sdk.dir=${ANDROID_HOME}" > upstream/local.properties
+          python3 scripts/apply_karan_patches.py upstream
+
+      - name: Restore release keystore
+        if: steps.check.outputs.should_build == 'true'
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > upstream/bitchord-release.jks
+          {
+            echo "storeFile=bitchord-release.jks"
+            echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}"
+            echo "keyAlias=${{ secrets.KEY_ALIAS }}"
+            echo "keyPassword=${{ secrets.KEY_PASSWORD }}"
+          } > upstream/keystore.properties
+
+      - name: Build Signed R8 Release APKs
+        if: steps.check.outputs.should_build == 'true'
+        working-directory: upstream
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assembleLivealertRelease -Pbitchord.bundleWear=false --no-daemon
+
+      - name: Verify APKs & DEX OTA URL
+        if: steps.check.outputs.should_build == 'true'
+        run: |
+          TAG="${{ steps.check.outputs.tag }}"
+          mkdir -p dist
+          cp upstream/app/build/outputs/apk/livealert/release/app-livealert-arm64-v8a-release.apk "dist/KaranMusic-${TAG}_arm64-v8a.apk"
+          cp upstream/app/build/outputs/apk/livealert/release/app-livealert-universal-release.apk "dist/KaranMusic-${TAG}.apk"
+          python3 scripts/verify_apk.py "$ANDROID_HOME/build-tools/36.0.0" "dist/KaranMusic-${TAG}_arm64-v8a.apk" "dist/KaranMusic-${TAG}.apk"
+
+      - name: Publish GitHub Release
+        if: steps.check.outputs.should_build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.check.outputs.tag }}"
+          gh release create "$TAG" "dist/KaranMusic-${TAG}_arm64-v8a.apk" "dist/KaranMusic-${TAG}.apk" \
+            --title "Karan Music ${TAG}" \
+            --notes-file "${{ runner.temp }}/release_notes.md"
