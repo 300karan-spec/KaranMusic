@@ -1,4 +1,4 @@
-name: Sync & Release Karan Music
+﻿name: Sync & Release Karan Music
 
 on:
   schedule:
@@ -100,6 +100,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.check.outputs.tag }}"
-          gh release create "$TAG" "dist/KaranMusic-${TAG}_arm64-v8a.apk" "dist/KaranMusic-${TAG}.apk" \
-            --title "Karan Music ${TAG}" \
-            --notes-file "${{ runner.temp }}/release_notes.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "dist/KaranMusic-${TAG}_arm64-v8a.apk" "dist/KaranMusic-${TAG}.apk" --clobber
+          else
+            gh release create "$TAG" "dist/KaranMusic-${TAG}_arm64-v8a.apk" "dist/KaranMusic-${TAG}.apk" \
+              --title "Karan Music ${TAG}" \
+              --notes-file "${{ runner.temp }}/release_notes.md"
+          fi
+

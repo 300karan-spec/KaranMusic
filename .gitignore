@@ -1,0 +1,6 @@
+﻿__pycache__/
+*.pyc
+dist/
+upstream/
+*.jks
+keystore.properties
