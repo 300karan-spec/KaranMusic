@@ -185,30 +185,36 @@ def patch_telegram_and_settings(repo: str):
     if "dailySnapshot" not in ls:
         t_ls = "        merged.toSummary(period, today).also {\n            cached = Cached(period, version, facts, today, it)\n        }\n    }"
         assert t_ls in ls, "ListeningStats summary end not found"
+        if "val title: String" in ls:
+            title_expr = "entry.title"
+            artist_expr = 'entry.artist.ifBlank { "Unknown" }'
+        else:
+            title_expr = "entry.song.title"
+            artist_expr = 'entry.song.artists.joinToString(", ") { it.name }.ifBlank { "Unknown" }'
         ls = ls.replace(
             t_ls,
             t_ls
-            + """
+            + f"""
 
     suspend fun dailySnapshot(date: LocalDate = LocalDate.now()): DailyListeningSnapshot =
-        withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {{
             flushAndAwait()
             val bucket = read(YearMonth.from(date).toString())
                 ?: return@withContext DailyListeningSnapshot(date, 0L, emptyList())
             val dateKey = date.toString()
-            val tracks = bucket.tracks.mapNotNull { entry ->
+            val tracks = bucket.tracks.mapNotNull {{ entry ->
                 val day = entry.days[dateKey] ?: return@mapNotNull null
                 if (day.ms <= 0L && day.plays <= 0) return@mapNotNull null
                 DailyTrackSummary(
-                    title = entry.song.title,
-                    artist = entry.song.artists.joinToString(", ") { it.name }.ifBlank { "Unknown" },
+                    title = {title_expr},
+                    artist = {artist_expr},
                     ms = day.ms,
                     plays = day.plays,
                 )
-            }.sortedByDescending { it.ms }
-            val dayTotalMs = bucket.days[date.dayOfMonth] ?: tracks.sumOf { it.ms }
+            }}.sortedByDescending {{ it.ms }}
+            val dayTotalMs = bucket.days[date.dayOfMonth] ?: tracks.sumOf {{ it.ms }}
             DailyListeningSnapshot(date = date, totalMs = dayTotalMs, tracks = tracks)
-        }""",
+        }}""",
             1,
         ) + """
 
@@ -319,9 +325,11 @@ data class DailyListeningSnapshot(val date: LocalDate, val totalMs: Long, val tr
             "import com.music.bitchord.data.settings.AppSettings\nimport com.music.bitchord.data.stats.TelegramSummaryWorker",
             1,
         )
+        state_anchor = "    var confirmImport by remember { mutableStateOf(false) }"
+        assert state_anchor in sst, "confirmImport state anchor not found in SettingsSheet.kt"
         sst = sst.replace(
-            "    var showLastfmLoginDialog by remember { mutableStateOf(false) }",
-            "    var showLastfmLoginDialog by remember { mutableStateOf(false) }\n    var showTelegramSummaryDialog by remember { mutableStateOf(false) }",
+            state_anchor,
+            state_anchor + "\n    var showTelegramSummaryDialog by remember { mutableStateOf(false) }",
             1,
         )
         row_a = '            val driveBackupTitle = stringResource(R.string.drive_backup_title)\n            row(driveBackupTitle, "backup", "restore", "google", "drive", "cloud") {\n                DriveBackupSettingsRow(title = driveBackupTitle, onClick = onDriveBackup)\n            }'
@@ -414,6 +422,7 @@ private fun TelegramSummaryDialog(onDismiss: () -> Unit) {
     )
 }
 '''
+    assert sst.count("showTelegramSummaryDialog") >= 4, "Telegram dialog wiring incomplete in SettingsSheet.kt"
     open(ss, "w", encoding="utf-8").write(sst)
 
 
