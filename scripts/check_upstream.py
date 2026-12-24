@@ -92,6 +92,8 @@ def clean_notes(notes: str, tag: str) -> str:
             flags=re.IGNORECASE,
         )
         line = line.replace("BitChord-", "KaranMusic-")
+        line = re.sub(r"TeamBitChord/BitChord", TARGET_REPO, line, flags=re.IGNORECASE)
+        line = re.sub(r"kushagrasinghx/BitChord", TARGET_REPO, line, flags=re.IGNORECASE)
         line = re.sub(r"TeamBitChord", TARGET_REPO, line, flags=re.IGNORECASE)
         line = re.sub(r"kushagrasinghx", "300karan-spec", line, flags=re.IGNORECASE)
         line = re.sub(r"bitchord", "Karan Music", line, flags=re.IGNORECASE)

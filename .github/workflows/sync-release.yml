@@ -1,4 +1,4 @@
-﻿name: Sync & Release Karan Music
+name: Sync & Release Karan Music
 
 on:
   schedule:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       force_tag:
-        description: 'Optional upstream tag to build (e.g. v1.11.1). Leave blank for auto.'
+        description: 'Optional upstream tag to build (e.g. v1.12). Leave blank for auto.'
         required: false
         default: ''
 
@@ -35,7 +35,6 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: gradle
 
       - name: Set up Android SDK & NDK
         if: steps.check.outputs.should_build == 'true'
@@ -107,4 +106,3 @@ jobs:
               --title "Karan Music ${TAG}" \
               --notes-file "${{ runner.temp }}/release_notes.md"
           fi
-

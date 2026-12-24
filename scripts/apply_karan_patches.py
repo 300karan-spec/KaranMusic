@@ -35,6 +35,11 @@ def patch_gradle_and_flavor(repo: str):
 def patch_update_checker(repo: str):
     uc_path = os.path.join(repo, "app", "src", "main", "java", "com", "music", "bitchord", "data", "AppUpdateChecker.kt")
     uc = open(uc_path, encoding="utf-8").read()
+    uc, n_repo = re.subn(
+        r'private\s+const\s+val\s+RELEASE_REPO\s*=\s*"[^"]*"',
+        'private const val RELEASE_REPO = "300karan-spec/KaranMusic"',
+        uc,
+    )
     uc, n_repos = re.subn(
         r"private\s+val\s+RELEASE_REPOS\s*=\s*listOf\([^\)]*\)",
         'private val RELEASE_REPOS = listOf("300karan-spec/KaranMusic")',
@@ -45,7 +50,7 @@ def patch_update_checker(repo: str):
         "https://api.github.com/repos/300karan-spec/KaranMusic/releases/latest",
         uc,
     )
-    assert n_repos > 0 or n_url > 0, "Failed to patch repo URL in AppUpdateChecker.kt"
+    assert n_repo > 0 or n_repos > 0 or n_url > 0, "Failed to patch repo URL in AppUpdateChecker.kt"
     assert "300karan-spec/KaranMusic" in uc
     assert not any(
         ("kushagrasinghx" in line or "TeamBitChord" in line) and not line.lstrip().startswith("*")
